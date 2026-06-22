@@ -1,0 +1,193 @@
+MODULE SDP
+
+TITLE 'CPLD for Accuray Status Display (SD)'
+
+//===============================================================================
+//
+//  Accuray Status Display CPLD
+//  Used on assy:  168-96-038
+//
+//  Tasks:
+//      1)  Decode and I/F for alphanumeric display
+//      2)  Misc I/O registers
+//
+//  Device:   XC9572XL  (QFP44)
+//
+//            12/26/03  - SWT     Created
+//
+//===============================================================================
+
+DECLARATIONS
+
+//--------------------------------
+//   Pin Declarations
+//--------------------------------
+
+//
+//  Inputs
+//
+   !RESET       pin    33;  "GSR - RESET 
+//   SYSCLK      pin    43;  "GCLK2 - C8051F41 uP CLKOUT (24MHz)
+   !RD          pin     1;
+   !WR          pin     2;
+    ALE         pin    44;   
+
+    AD0..AD7    pin    5,6,7,8,12,13,14,16; "Addr/Data pins
+ 
+    ADBUS = [AD7..AD0];
+
+//  C8051_P03   pin    19;     "P0.3 input - spare 
+//  C8051_P04   pin    20;     "P0.4 input - spare
+
+
+//
+//  Outputs
+//
+    A0          pin    42 istype 'reg buffer';    "Addr 0 to displays
+    A1          pin    41 istype 'reg buffer';    "Addr 1 to displays
+    A2          pin    40 istype 'reg buffer';    "Addr 2 to displays
+    A3          pin    39 istype 'reg buffer';    "Addr 3 to displays
+    A4          pin    38 istype 'reg buffer';    "Addr 4 to displays
+
+    !CE_A0      pin    32 istype 'com';    "Display A0 chip select
+    !CE_A1      pin    31 istype 'com';    "Display A1 chip select
+    !CE_A2      pin    30 istype 'com';    "Display A2 chip select  
+    !CE_B0      pin    29 istype 'com';    "Display B0 chip select  
+    !CE_B1      pin    28 istype 'com';    "Display B1 chip select  
+    !CE_B2      pin    27 istype 'com';    "Display B2 chip select  
+
+    !BUZZ_DRV   pin    23 istype 'reg';    "Buzzer control (0=on)
+
+    !DSP_RST    pin    34 istype 'com';    "Display Reset
+//
+//  Spare test blips
+//
+    IO3         pin     3  istype 'com';  "IO3 - TPxx
+    IO12        pin    18  istype 'com';  "IO12 - TPxx
+    IO15        pin    21  istype 'com';  "IO15 - TPxx
+    IO16        pin    22  istype 'com';  "IO16 - TPxx
+    IO26        pin    36  istype 'com';  "IO26 - TPxx
+    IO27        pin    37  istype 'com';  "IO27 - TPxx
+   
+
+//--------------------------------
+//   Internal Nodes 
+//--------------------------------
+
+	A7..A5 node istype 'reg buffer';   "Latched address
+	ADR = [A7..A0];    
+
+//
+//  Data bus Tri-state control signal
+//
+    IOENB       node;
+
+//    Addr   |  CE active  |  Usage
+//   --------+-------------+---------------------------------
+//    00-1Fh |  CE_A2      | U13 Chars 0-7   (top left)
+//    20-3Fh |  CE_A1      | U11 Chars 8-15  (top middle)
+//    40-5Fh |  CE_A0      | U12 Chars 16-23 (top right)
+//    60-7Fh |  CE_B0      | U14 Chars 24-31 (bottom left)
+//    80-9Fh |  CE_B1      | U15 Chars 32-39 (bottom middle)
+//    A0-BFh |  CE_B2      | U16 Chars 40-47 (bottom right)
+//    C0     |  BUZZ_CNTL  | Buzzer Control on/off
+
+    A2_SEL = ((ADR >= ^h00) & (ADR <=^h1F));
+    A1_SEL = ((ADR >= ^h20) & (ADR <=^h3F));
+    A0_SEL = ((ADR >= ^h40) & (ADR <=^h5F));
+    B0_SEL = ((ADR >= ^h60) & (ADR <=^h7F));
+    B1_SEL = ((ADR >= ^h80) & (ADR <=^h9F));
+    B2_SEL = ((ADR >= ^hA0) & (ADR <=^hBF));
+    BUZZ_CNTL_SEL = (ADR == ^hC0);
+
+//
+//  BUZZ_CNTL register
+//   Only bit 0 is used for buzzer
+//   Other bits are spare but can be written & read back.
+//  
+    BUZZ_CNTL_0 = BUZZ_DRV;   "buzzer drive output (1=on)
+    BUZZ_CNTL_1 node istype 'reg';
+    BUZZ_CNTL_2 node istype 'reg';
+    BUZZ_CNTL_3 node istype 'reg';
+    BUZZ_CNTL_4 node istype 'reg';
+    BUZZ_CNTL_5 node istype 'reg';
+    BUZZ_CNTL_6 node istype 'reg';
+    BUZZ_CNTL_7 node istype 'reg';
+
+    BUZZ_CNTL_REG = [BUZZ_CNTL_7, BUZZ_CNTL_6, BUZZ_CNTL_5, BUZZ_CNTL_4, 
+                BUZZ_CNTL_3, BUZZ_CNTL_2, BUZZ_CNTL_1, BUZZ_CNTL_0];
+
+//
+//  Write strobes for internal registers
+//
+    WR_BUZZ_CNTL   node istype 'com keep';
+
+//--------------------------------
+//   EQUATIONS
+//--------------------------------
+
+EQUATIONS
+
+//    
+// Latch Address lines from multiplexed AD0..AD7
+// Use transparent latch (simulate old LS373)
+//   ALE = 1 -> output = input
+//   ALE = 0 -> output = latched
+//
+    ADR.ap = ADBUS.pin & ALE;
+	ADR.ar = !ADBUS.pin & ALE;
+	ADR.clk = 0;
+	ADR.d = 0;
+
+//
+//  Write to BUZZ_CNTL register
+//  Latch on trailing edge (rising edge) of WR/ pulse
+//
+    WR_BUZZ_CNTL = WR & BUZZ_CNTL_SEL;
+    BUZZ_CNTL_REG := ADBUS.pin;
+    BUZZ_CNTL_REG.CLK = !WR_BUZZ_CNTL;
+    BUZZ_CNTL_REG.ACLR = RESET;
+
+
+//
+//  Read Registers
+//  (note only enabled for internal registers.  Don't enable data bus for
+//   reads of External LCD registers.)
+//   
+    IOENB = RD &            "Enable bus on read of any INTERNAL register...
+              BUZZ_CNTL_SEL ;
+//
+//  Mux selected read data onto data pins
+//
+    ADBUS = BUZZ_CNTL_REG & BUZZ_CNTL_SEL;
+    ADBUS.OE = IOENB;        "Drive BUS
+
+
+//
+//  Decode selected CE signals
+//
+    CE_A0 = A0_SEL;
+    CE_A1 = A1_SEL;
+    CE_A2 = A2_SEL;
+    CE_B0 = B0_SEL;
+    CE_B1 = B1_SEL;
+    CE_B2 = B2_SEL;
+
+//  Display Reset
+    DSP_RST = RESET;
+
+//
+//  Test blips
+//
+
+    "Access to any display chip 
+    IO27 = (RD # WR) 
+           & (A0_SEL # A1_SEL # A2_SEL # B0_SEL # B1_SEL # B2_SEL);
+
+    IO26 = 0;
+    IO3 = 0;
+    IO12 = 0;
+    IO15 = 0;
+    IO16 = 0;
+    
+END
